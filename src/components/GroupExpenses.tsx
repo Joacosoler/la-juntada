@@ -48,7 +48,9 @@ type Transferencia = {
 
 function GroupExpenses() {
     const grupoId = 1;
-
+    const esDemo = import.meta.env.PROD;
+    const [nombreGrupo, setNombreGrupo] =
+        useState('Asado del domingo');
     const [grupo, setGrupo] = useState<Grupo>({
         personas: [],
         gastos: []
@@ -147,85 +149,157 @@ function GroupExpenses() {
         inicioArrastre.current = null;
     }
 
-    async function agregarPersona() {
-    if (guardando || cargando || errorCarga) return;
+    function reiniciarDemo() {
+        if (!esDemo || cargando || guardando) return;
 
-    const persona = nombre.trim();
-
-    if (!persona) return;
-
-    setGuardando(true);
-
-    try {
-        await crearIntegrante(grupoId, persona);
-
-        setNombre('');
-        modalPersonaRef.current?.close();
-
-        await cargarGrupo();
-
-    } catch (error) {
-        alert(
-            error instanceof Error
-                ? error.message
-                : 'Error al agregar integrante'
+        const nuevoNombre = window.prompt(
+            '¿Cómo se llama tu nueva juntada?',
+            'Nueva juntada'
         );
 
-    } finally {
-        setGuardando(false);
-    }
-}
+        if (!nuevoNombre?.trim()) return;
 
+        setNombreGrupo(nuevoNombre.trim());
 
-   async function registrarGasto() {
-    if (guardando || cargando || errorCarga) return;
-
-    const importe = Number(monto);
-
-    const pagadorEncontrado = integrantesApi.find(
-        i => i.nombre === pagadorActual
-    );
-
-    if (
-        !descripcion.trim() ||
-        !Number.isSafeInteger(importe) ||
-        importe <= 0 ||
-        importe > 2147483647 ||
-        integrantesApi.length < 2 ||
-        !pagadorEncontrado
-    ) {
-        alert('Completá los datos correctamente');
-        return;
-    }
-
-    setGuardando(true);
-
-    try {
-        await crearGasto(grupoId, {
-            descripcion: descripcion.trim(),
-            monto: importe,
-            pagadorId: pagadorEncontrado.id,
-            integrantesIds: integrantesApi.map(i => i.id)
+        setGrupo({
+            personas: [],
+            gastos: []
         });
 
+        setIntegrantesApi([]);
+        setNombre('');
         setDescripcion('');
         setMonto('');
+        setPagador('');
+    }
 
-        modalGastoRef.current?.close();
+    async function agregarPersona() {
+        if (guardando || cargando || errorCarga) return;
 
-        await cargarGrupo();
+        const persona = nombre.trim();
 
-    } catch (error) {
-        alert(
-            error instanceof Error
-                ? error.message
-                : 'Error al registrar gasto'
+        if (!persona || persona.length > 100) return;
+
+        if (esDemo) {
+            if (personas.some(p =>
+                p.toLowerCase() === persona.toLowerCase()
+            )) {
+                alert('La persona ya existe');
+                return;
+            }
+
+            setIntegrantesApi(prev => [
+                ...prev,
+                {
+                    id: Math.max(0, ...prev.map(i => i.id)) + 1,
+                    grupo_id: grupoId,
+                    nombre: persona
+                }
+            ]);
+
+            setGrupo(prev => ({
+                ...prev,
+                personas: [...prev.personas, persona]
+            }));
+
+            setNombre('');
+            modalPersonaRef.current?.close();
+            return;
+        }
+
+        setGuardando(true);
+
+        try {
+            await crearIntegrante(grupoId, persona);
+
+            setNombre('');
+            modalPersonaRef.current?.close();
+
+            await cargarGrupo();
+
+        } catch (error) {
+            alert(
+                error instanceof Error
+                    ? error.message
+                    : 'Error al agregar integrante'
+            );
+
+        } finally {
+            setGuardando(false);
+        }
+    }
+
+
+    async function registrarGasto() {
+        if (guardando || cargando || errorCarga) return;
+
+        const importe = Number(monto);
+
+        const pagadorEncontrado = integrantesApi.find(
+            i => i.nombre === pagadorActual
         );
 
-    } finally {
-        setGuardando(false);
+        if (
+            !descripcion.trim() ||
+            descripcion.trim().length > 200 ||
+            !Number.isSafeInteger(importe) ||
+            importe <= 0 ||
+            importe > 2147483647 ||
+            integrantesApi.length < 2 ||
+            !pagadorEncontrado
+        ) {
+            alert('Completá los datos correctamente');
+            return;
+        }
+
+        if (esDemo) {
+            setGrupo(prev => ({
+                ...prev,
+                gastos: [
+                    {
+                        id: crypto.randomUUID(),
+                        descripcion: descripcion.trim(),
+                        monto: importe,
+                        pagador: pagadorActual,
+                        integrantes: [...personas]
+                    },
+                    ...prev.gastos
+                ]
+            }));
+
+            setDescripcion('');
+            setMonto('');
+            modalGastoRef.current?.close();
+            return;
+        }
+
+        setGuardando(true);
+
+        try {
+            await crearGasto(grupoId, {
+                descripcion: descripcion.trim(),
+                monto: importe,
+                pagadorId: pagadorEncontrado.id,
+                integrantesIds: integrantesApi.map(i => i.id)
+            });
+
+            setDescripcion('');
+            setMonto('');
+            modalGastoRef.current?.close();
+
+            await cargarGrupo();
+
+        } catch (error) {
+            alert(
+                error instanceof Error
+                    ? error.message
+                    : 'Error al registrar gasto'
+            );
+
+        } finally {
+            setGuardando(false);
+        }
     }
-}
     const total = gastos.reduce(
         (suma, gasto) => suma + gasto.monto, 0
     );
@@ -297,8 +371,25 @@ function GroupExpenses() {
 
     return (
         <main className="dashboard group-dashboard">
+            {esDemo && (
+                <div className="aviso-demo">
+                    Demo interactiva · Datos ficticios
 
-            <h1>Gastos entre amigos</h1>
+                    <small>
+                        Los cambios son temporales.
+                    </small>
+
+                    <button
+                        onClick={reiniciarDemo}
+                        disabled={cargando || guardando}
+                        className="boton-secundario"
+                    >
+                        Empezar de cero
+                    </button>
+                </div>
+            )}
+
+            <h1>{nombreGrupo}</h1>
             <div className="cotizacion-superior">
                 <ExchangeRate />
             </div>

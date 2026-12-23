@@ -2,12 +2,25 @@ import express from 'express';
 import { pool } from './db';
 import swaggerUi from 'swagger-ui-express';
 import { swaggerDocument } from './swagger';
+import path from 'node:path';
 
 
 const app = express();
-const PORT = 3001;
+const PORT = Number(process.env.PORT || 3001);
 
 app.use(express.json());
+app.use('/api', (req, res, next) => {
+    if (
+        process.env.NODE_ENV === 'production' &&
+        !['GET', 'HEAD', 'OPTIONS'].includes(req.method)
+    ) {
+        return res.status(403).json({
+            mensaje: 'Demo pública de solo lectura'
+        });
+    }
+
+    next();
+});
 app.use(
     '/api-docs',
     swaggerUi.serve,
@@ -249,7 +262,19 @@ app.post('/api/grupos/:id/gastos', async (req, res) => {
 
 
 
-const servidor = app.listen(PORT, '127.0.0.1');
+if (process.env.NODE_ENV === 'production') {
+    app.use(
+        express.static(
+            path.resolve(process.cwd(), '../dist')
+        )
+    );
+}
+
+const HOST = process.env.NODE_ENV === 'production'
+    ? '0.0.0.0'
+    : '127.0.0.1';
+
+const servidor = app.listen(PORT, HOST);
 
 servidor.on('listening', () => {
     console.log(`Servidor iniciado en http://127.0.0.1:${PORT}`);
